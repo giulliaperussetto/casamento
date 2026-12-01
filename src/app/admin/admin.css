@@ -317,3 +317,20 @@
 .adm-template textarea { min-height: 260px; font-size: 14px; line-height: 1.5; resize: vertical; }
 .adm-template__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .adm code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important; font-size: 12px; background: #f6f2ee; padding: 1px 5px; border-radius: 5px; }
+
+/* ---------- Crianças ---------- */
+.adm .adm-person { grid-template-columns: 12px minmax(0, 1.4fr) minmax(0, 1fr) 110px 150px 170px; }
+@media (max-width: 760px) {
+  .adm .adm-person { grid-template-columns: 12px 1fr 1fr; }
+  .adm-person__phone { grid-column: 2 / -1; }
+  .adm-person__age { grid-column: 2; }
+  .adm-person__status { grid-column: 3; }
+}
+.adm-add .adm-add__age { flex: 0 1 150px; }
+.adm-companion { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 10px; }
+.adm-companion label { display: grid; gap: 6px; }
+.adm-suffix { display: flex; align-items: center; gap: 8px; }
+.adm-suffix input { flex: 1; min-width: 0; }
+.adm-suffix span { font-size: 13px; color: var(--a-muted); }
+.adm-kid { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: #eef3f8; color: #4a6178; font-size: 11.5px; font-weight: 500; vertical-align: 1px; }
+.adm-kids { margin: 2px 0 0; }

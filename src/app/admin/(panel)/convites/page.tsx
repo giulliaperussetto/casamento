@@ -166,6 +166,10 @@ export default async function ConvitesPage({
                           <span>Telefone</span>
                           <input name="phone" defaultValue={formatPhone(g.phone)} inputMode="tel" maxLength={20} placeholder="(11) 90000-0000" />
                         </label>
+                        <label className="adm-person__age">
+                          <span>Criança? Idade</span>
+                          <input name="childAge" type="number" min={0} max={17} inputMode="numeric" defaultValue={g.child_age ?? ''} placeholder="Adulto" />
+                        </label>
                         <label className="adm-person__status">
                           <span>Status</span>
                           <select name="status" defaultValue={g.attendance_status}>
@@ -192,6 +196,7 @@ export default async function ConvitesPage({
                     <input type="hidden" name="invitationId" value={inv.id} />
                     <input name="fullName" placeholder="Adicionar acompanhante" minLength={2} maxLength={120} required aria-label="Nome do acompanhante" />
                     <input name="phone" placeholder="Telefone (opcional)" inputMode="tel" maxLength={20} aria-label="Telefone do acompanhante" />
+                    <input name="childAge" type="number" min={0} max={17} inputMode="numeric" placeholder="Idade, se criança" aria-label="Idade, se for criança" className="adm-add__age" />
                     <button className="adm-btn adm-btn--small">Adicionar</button>
                   </form>
 

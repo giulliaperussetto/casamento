@@ -9,17 +9,19 @@ const fmt = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 
 
 export default async function AdminHome({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const sp = await searchParams;
-  const [d, s, rems] = await Promise.all([getDashboard(), getSettings(), getReminderSummaries()]);
+  const s = await getSettings();
+  const [d, rems] = await Promise.all([getDashboard(s), getReminderSummaries()]);
   // Lembretes que precisam de atenção: faltam 7 dias ou menos e ainda há gente para lembrar.
   const dueRems = (rems ?? []).filter((r) => r.open && r.toSend > 0 && r.days <= 7);
   const nextRem = (rems ?? []).filter((r) => r.open && r.toSend > 0 && r.days > 7).sort((a, b) => a.days - b.days)[0];
 
   const staffEquivalent = s.staffCount * s.staffWeight;
-  // Ocupação real: quem já confirmou + noivas + staff.
-  const occupied = d.attending + COUPLE + staffEquivalent;
+  // Ocupação real: quem já confirmou (crianças conforme o contrato) + noivas + staff.
+  const occupied = d.attending_paying + COUPLE + staffEquivalent;
+  const kids = d.attending_children_free + d.attending_children_half;
   const over = occupied - s.contractedGuests;
   // Planejamento: pessoas em convites enviados (exceto recusas) + noivas + staff.
-  const committed = d.people_sent - (d.declined) + COUPLE + staffEquivalent;
+  const committed = d.committed_paying + COUPLE + staffEquivalent;
   const remainingToInvite = s.contractedGuests - committed;
   const pct = Math.min(100, Math.round((occupied / s.contractedGuests) * 100));
 
@@ -92,8 +94,23 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
                   : 'Dentro do contratado'}
             </h2>
             <p className="adm-muted adm-small">
-              Confirmados ({d.attending}) + noivas ({COUPLE}) + staff ({fmt(staffEquivalent)}) = <strong>{fmt(occupied)}</strong> de{' '}
-              {s.contractedGuests} contratados
+              Confirmados pagantes ({fmt(d.attending_paying)}) + noivas ({COUPLE}) + staff ({fmt(staffEquivalent)}) ={' '}
+              <strong>{fmt(occupied)}</strong> de {s.contractedGuests} contratados
+            </p>
+            <p className="adm-muted adm-small adm-kids">
+              {d.attending} confirmado{d.attending === 1 ? '' : 's'}
+              {kids > 0 ? (
+                <>
+                  {' '}
+                  · {d.attending - kids} adulto{d.attending - kids === 1 ? '' : 's'}
+                  {d.attending_children_half > 0 &&
+                    ` · ${d.attending_children_half} criança${d.attending_children_half === 1 ? '' : 's'} pagando meia`}
+                  {d.attending_children_free > 0 &&
+                    ` · ${d.attending_children_free} criança${d.attending_children_free === 1 ? '' : 's'} que não paga${d.attending_children_free === 1 ? '' : 'm'}`}
+                </>
+              ) : (
+                ', todos contando como adultos'
+              )}
             </p>
           </div>
           <span className="adm-capacity__pct">{pct}%</span>
@@ -118,7 +135,7 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
       </section>
 
       <section className="adm-panel adm-settings">
-        <h2>Contrato e staff</h2>
+        <h2>Contrato, staff e crianças</h2>
         <form action={saveSettingsAction} className="adm-settings__form">
           <input type="hidden" name="returnTo" value="/admin" />
           <label>
@@ -136,11 +153,30 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
               <option value="1">Um convidado (inteira)</option>
             </select>
           </label>
+          <label>
+            Crianças não pagam até
+            <span className="adm-suffix">
+              <input name="childFreeMaxAge" type="number" min={0} max={17} defaultValue={s.childFreeMaxAge} inputMode="numeric" />
+              <span>anos</span>
+            </span>
+          </label>
+          <label>
+            Crianças pagam meia até
+            <span className="adm-suffix">
+              <input name="childHalfMaxAge" type="number" min={0} max={17} defaultValue={s.childHalfMaxAge} inputMode="numeric" />
+              <span>anos</span>
+            </span>
+          </label>
           <button className="adm-btn adm-btn--primary">Salvar</button>
         </form>
         <p className="adm-muted adm-small">
           {s.staffCount} staff × {s.staffWeight === 1 ? 'inteira' : 'meia'} = {fmt(staffEquivalent)} convidado
           {staffEquivalent === 1 ? '' : 's'}. As noivas contam como {COUPLE}.
+          <br />
+          Crianças: até {s.childFreeMaxAge} anos não pagam;{' '}
+          {s.childHalfMaxAge > s.childFreeMaxAge
+            ? `de ${s.childFreeMaxAge + 1} a ${s.childHalfMaxAge} anos pagam meia; acima disso, inteira.`
+            : 'acima disso, inteira.'} Para marcar alguém como criança, preencha a idade no convite (em branco = adulto).
         </p>
       </section>
 

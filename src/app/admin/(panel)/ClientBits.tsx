@@ -137,14 +137,21 @@ export function CompanionFields() {
         <span className="adm-muted adm-small">0 = convite individual.</span>
       </label>
       {Array.from({ length: count }, (_, i) => (
-        <label key={i}>
-          Nome do acompanhante {i + 1}
-          <input name="companions" required minLength={2} maxLength={120} autoComplete="off" />
-        </label>
+        <div key={i} className="adm-companion">
+          <label>
+            Nome do acompanhante {i + 1}
+            <input name="companions" required minLength={2} maxLength={120} autoComplete="off" />
+          </label>
+          <label>
+            Se for criança, idade
+            <input name="companionAges" type="number" min={0} max={17} inputMode="numeric" placeholder="Adulto" />
+          </label>
+        </div>
       ))}
       {count > 0 && (
         <span className="adm-muted adm-small">
-          O convidado verá esses nomes, dirá se cada um vai e, para quem vai, confirmará nome completo e telefone.
+          O convidado verá esses nomes, dirá se cada um vai e, para quem vai, confirmará nome completo e telefone. A idade é só
+          para o painel (em branco = adulto) e não aparece no site.
         </span>
       )}
     </>

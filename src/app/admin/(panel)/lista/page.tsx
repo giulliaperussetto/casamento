@@ -69,6 +69,7 @@ export default async function ListaGeralPage({
                 <tr key={g.id} className={g.guest_role === 'companion' ? 'is-companion' : ''}>
                   <td data-label="Convidado">
                     <strong>{g.full_name}</strong>
+                    {g.child_age != null && <span className="adm-kid">criança, {g.child_age} {g.child_age === 1 ? 'ano' : 'anos'}</span>}
                     {g.guest_role === 'companion' && <span className="adm-small adm-muted"> acompanhante de {g.primary_name}</span>}
                   </td>
                   <td data-label="Tag">

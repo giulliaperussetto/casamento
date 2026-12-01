@@ -63,6 +63,13 @@ const optionalUuid = z
   .transform((v) => (v && /^[0-9a-f-]{36}$/i.test(v) ? v : null));
 const statusEnum = z.enum(['pending', 'attending', 'declined']);
 
+/** Idade de criança (0–17). Vazio = adulto. */
+const childAge = z
+  .string()
+  .transform((v) => v.trim())
+  .refine((v) => v === '' || (/^[0-9]{1,2}$/.test(v) && Number(v) <= 17), 'Idade da criança inválida (0 a 17 anos; deixe vazio para adulto).')
+  .transform((v) => (v === '' ? null : Number(v)));
+
 const phone = z
   .string()
   .transform((v) => v.replace(/\D/g, ''))
@@ -77,6 +84,7 @@ const createSchema = z.object({
   primaryName: name,
   tagId: optionalUuid,
   companions: z.array(name).max(20, 'Máximo de 20 acompanhantes por convite.'),
+  companionAges: z.array(childAge).max(20),
 });
 
 export async function createInvitationAction(formData: FormData) {
@@ -86,6 +94,7 @@ export async function createInvitationAction(formData: FormData) {
     primaryName: formData.get('primaryName'),
     tagId: String(formData.get('tagId') ?? ''),
     companions: formData.getAll('companions').map((v) => String(v)),
+    companionAges: formData.getAll('companionAges').map((v) => String(v)),
   });
   if (!parsed.success) back(formData, { error: parsed.error.issues[0]?.message ?? 'Dados inválidos.' }, '/admin/novo');
   let created: { id: string; code: string };
@@ -152,6 +161,7 @@ const guestSchema = z.object({
   fullName: name,
   phone,
   status: statusEnum,
+  childAge,
 });
 
 export async function updateGuestAction(formData: FormData) {
@@ -162,10 +172,11 @@ export async function updateGuestAction(formData: FormData) {
     fullName: formData.get('fullName'),
     phone: String(formData.get('phone') ?? ''),
     status: formData.get('status'),
+    childAge: String(formData.get('childAge') ?? ''),
   });
   if (!parsed.success) back(formData, { error: parsed.error.issues[0]?.message ?? 'Dados inválidos.' });
   try {
-    await admin.updateGuest(parsed.data.guestId, { fullName: parsed.data.fullName, phone: parsed.data.phone, status: parsed.data.status });
+    await admin.updateGuest(parsed.data.guestId, { fullName: parsed.data.fullName, phone: parsed.data.phone, status: parsed.data.status, childAge: parsed.data.childAge });
   } catch (err) {
     back(formData, { error: errorMessage(err), open: parsed.data.invitationId });
   }
@@ -188,8 +199,10 @@ export async function addCompanionAction(formData: FormData) {
   if (!parsed.success) back(formData, { error: 'Informe o nome completo do acompanhante.', open: invitationId });
   const tel = phone.safeParse(String(formData.get('phone') ?? ''));
   if (!tel.success) back(formData, { error: 'Telefone inválido (use DDD + número).', open: invitationId });
+  const age = childAge.safeParse(String(formData.get('childAge') ?? ''));
+  if (!age.success) back(formData, { error: age.error.issues[0]?.message ?? 'Idade inválida.', open: invitationId });
   try {
-    await admin.addCompanion(invitationId, parsed.data, tel.data);
+    await admin.addCompanion(invitationId, parsed.data, tel.data, age.data);
   } catch (err) {
     back(formData, { error: errorMessage(err), open: invitationId });
   }
@@ -249,7 +262,9 @@ const settingsSchema = z.object({
   contractedGuests: z.coerce.number().int().min(1, 'Informe o número contratado.').max(5000),
   staffCount: z.coerce.number().int().min(0).max(500),
   staffWeight: z.enum(['0.5', '1']).transform(Number),
-});
+  childFreeMaxAge: z.coerce.number().int().min(0, 'Idade inválida.').max(17, 'Idade inválida.'),
+  childHalfMaxAge: z.coerce.number().int().min(0, 'Idade inválida.').max(17, 'Idade inválida.'),
+}).refine((v) => v.childHalfMaxAge >= v.childFreeMaxAge, 'A idade da meia precisa ser maior ou igual à idade de quem não paga.');
 
 export async function saveSettingsAction(formData: FormData) {
   await requireAdmin();
@@ -257,6 +272,8 @@ export async function saveSettingsAction(formData: FormData) {
     contractedGuests: formData.get('contractedGuests'),
     staffCount: formData.get('staffCount'),
     staffWeight: formData.get('staffWeight'),
+    childFreeMaxAge: formData.get('childFreeMaxAge'),
+    childHalfMaxAge: formData.get('childHalfMaxAge'),
   });
   if (!parsed.success) back(formData, { error: parsed.error.issues[0]?.message ?? 'Dados inválidos.' }, '/admin');
   await admin.saveSettings(parsed.data);

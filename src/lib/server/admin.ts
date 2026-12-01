@@ -10,6 +10,8 @@ export type AdminGuest = {
   attendance_status: 'pending' | 'attending' | 'declined';
   responded_at: Date | null;
   phone: string | null;
+  /** Idade se for criança; vazio = adulto. */
+  child_age: number | null;
 };
 
 export type AdminInvitation = {
@@ -42,7 +44,7 @@ export async function listInvitations(filter: StatusFilter = 'all', search = '')
            i.active, i.contact_email, i.guest_message, i.companions_declined, i.tag_id, t.name as tag_name, t.color as tag_color, i.sent_at, i.created_at, i.updated_at,
            coalesce(jsonb_agg(jsonb_build_object(
              'id', g.id, 'full_name', g.full_name, 'guest_role', g.guest_role, 'name_locked', g.name_locked,
-             'attendance_status', g.attendance_status, 'responded_at', g.responded_at, 'phone', g.phone
+             'attendance_status', g.attendance_status, 'responded_at', g.responded_at, 'phone', g.phone, 'child_age', g.child_age
            ) order by g.guest_role desc, g.created_at) filter (where g.id is not null), '[]') as guests
     from wedding.invitations i
     left join wedding.guests g on g.invitation_id = i.id
@@ -79,13 +81,18 @@ export type CreateInvitationInput = {
   tagId?: string | null;
   /** Nomes dos acompanhantes já definidos pelas noivas (pode ser vazio). */
   companions: string[];
+  /** Idade de cada acompanhante (mesma ordem); vazio = adulto. */
+  companionAges?: (number | null)[];
   /** Opcional: usar um código já impresso (será armazenado apenas como hash). */
   code?: string | null;
 };
 
 export async function createInvitation(input: CreateInvitationInput): Promise<{ id: string; code: string }> {
   const sql = db();
-  const companions = input.companions.map((n) => n.trim()).filter(Boolean).slice(0, 20);
+  const companions = input.companions
+    .map((n, i) => ({ name: n.trim(), age: input.companionAges?.[i] ?? null }))
+    .filter((c) => c.name)
+    .slice(0, 20);
   const slots = companions.length;
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = input.code?.trim().toUpperCase() || generateInviteCode();
@@ -100,9 +107,9 @@ export async function createInvitation(input: CreateInvitationInput): Promise<{ 
           insert into wedding.guests (invitation_id, full_name, guest_role)
           values (${inv.id}, ${input.primaryName.trim()}, 'primary') returning id`;
         await tx`update wedding.invitations set primary_guest_id = ${primary.id} where id = ${inv.id}`;
-        for (const name of companions) {
-          await tx`insert into wedding.guests (invitation_id, full_name, guest_role)
-                   values (${inv.id}, ${name}, 'companion')`;
+        for (const c of companions) {
+          await tx`insert into wedding.guests (invitation_id, full_name, guest_role, child_age)
+                   values (${inv.id}, ${c.name}, 'companion', ${c.age})`;
         }
         await tx`insert into wedding.rsvp_events (invitation_id, event_type) values (${inv.id}, 'invitation_created')`;
         return inv.id;
@@ -173,7 +180,23 @@ export async function deleteTag(id: string) {
 // ---------------------------------------------------------------------------
 // Configurações e números da home
 // ---------------------------------------------------------------------------
-export type Settings = { contractedGuests: number; staffCount: number; staffWeight: number };
+export type Settings = {
+  contractedGuests: number;
+  staffCount: number;
+  staffWeight: number;
+  /** Crianças até esta idade não pagam (inclusive). */
+  childFreeMaxAge: number;
+  /** Crianças até esta idade pagam meia (inclusive); acima disso, inteira. */
+  childHalfMaxAge: number;
+};
+
+/** Quanto cada pessoa conta no contrato: 0 (não paga), 0.5 (meia) ou 1 (inteira). */
+export function guestWeight(childAge: number | null, s: Pick<Settings, 'childFreeMaxAge' | 'childHalfMaxAge'>) {
+  if (childAge == null) return 1;
+  if (childAge <= s.childFreeMaxAge) return 0;
+  if (childAge <= s.childHalfMaxAge) return 0.5;
+  return 1;
+}
 
 export async function getSettings(): Promise<Settings> {
   const rows = await db()<{ key: string; value: unknown }[]>`select key, value from wedding.settings`;
@@ -182,6 +205,8 @@ export async function getSettings(): Promise<Settings> {
     contractedGuests: m.contracted_guests ?? 100,
     staffCount: m.staff_count ?? 0,
     staffWeight: m.staff_weight ?? 0.5,
+    childFreeMaxAge: Number.isFinite(m.child_free_max_age) ? m.child_free_max_age : 5,
+    childHalfMaxAge: Number.isFinite(m.child_half_max_age) ? m.child_half_max_age : 10,
   };
 }
 
@@ -192,6 +217,8 @@ export async function saveSettings(s: Settings) {
       ['contracted_guests', s.contractedGuests],
       ['staff_count', s.staffCount],
       ['staff_weight', s.staffWeight],
+      ['child_free_max_age', s.childFreeMaxAge],
+      ['child_half_max_age', s.childHalfMaxAge],
     ] as const) {
       await tx`insert into wedding.settings (key, value) values (${key}, ${sql.json(value)})
                on conflict (key) do update set value = excluded.value, updated_at = now()`;
@@ -202,7 +229,7 @@ export async function saveSettings(s: Settings) {
 /** As duas noivas contam como convidadas no contrato do espaço. */
 export const COUPLE = 2;
 
-export async function getDashboard() {
+export async function getDashboard(s: Pick<Settings, 'childFreeMaxAge' | 'childHalfMaxAge'>) {
   const [r] = await db()<
     {
       sent: number;
@@ -213,6 +240,12 @@ export async function getDashboard() {
       declined: number;
       pending_sent: number;
       pending_not_sent: number;
+      /** Confirmados ponderados pelo contrato (criança grátis = 0, meia = 0,5). */
+      attending_paying: number;
+      attending_children_free: number;
+      attending_children_half: number;
+      /** Pessoas em convites enviados, sem recusas, ponderadas. */
+      committed_paying: number;
     }[]
   >`
     select
@@ -223,7 +256,15 @@ export async function getDashboard() {
       count(*) filter (where g.attendance_status = 'attending')::int as attending,
       count(*) filter (where g.attendance_status = 'declined')::int as declined,
       count(*) filter (where g.attendance_status = 'pending' and i.sent_at is not null)::int as pending_sent,
-      count(*) filter (where g.attendance_status = 'pending' and i.sent_at is null)::int as pending_not_sent
+      count(*) filter (where g.attendance_status = 'pending' and i.sent_at is null)::int as pending_not_sent,
+      coalesce(sum(case when g.child_age is null or g.child_age > ${s.childHalfMaxAge} then 1
+                        when g.child_age > ${s.childFreeMaxAge} then 0.5 else 0 end)
+               filter (where g.attendance_status = 'attending'), 0)::float as attending_paying,
+      count(*) filter (where g.attendance_status = 'attending' and g.child_age <= ${s.childFreeMaxAge})::int as attending_children_free,
+      count(*) filter (where g.attendance_status = 'attending' and g.child_age > ${s.childFreeMaxAge} and g.child_age <= ${s.childHalfMaxAge})::int as attending_children_half,
+      coalesce(sum(case when g.child_age is null or g.child_age > ${s.childHalfMaxAge} then 1
+                        when g.child_age > ${s.childFreeMaxAge} then 0.5 else 0 end)
+               filter (where i.sent_at is not null and g.attendance_status <> 'declined'), 0)::float as committed_paying
     from wedding.guests g join wedding.invitations i on i.id = g.invitation_id and i.active`;
   return r;
 }
@@ -251,9 +292,10 @@ export async function listAllGuests() {
       tag_name: string | null;
       tag_color: string | null;
       sent_at: Date | null;
+      child_age: number | null;
     }[]
   >`
-    select g.id, g.invitation_id, g.full_name, g.guest_role, g.phone, g.attendance_status,
+    select g.id, g.invitation_id, g.full_name, g.guest_role, g.phone, g.attendance_status, g.child_age,
            p.full_name as primary_name, i.tag_id, t.name as tag_name, t.color as tag_color, i.sent_at
       from wedding.guests g
       join wedding.invitations i on i.id = g.invitation_id and i.active
@@ -264,12 +306,13 @@ export async function listAllGuests() {
 
 export async function updateGuest(
   guestId: string,
-  data: { fullName: string; phone: string | null; status: 'pending' | 'attending' | 'declined' },
+  data: { fullName: string; phone: string | null; status: 'pending' | 'attending' | 'declined'; childAge: number | null },
 ) {
   await db()`
     update wedding.guests
        set full_name = ${data.fullName.trim()},
            phone = ${data.phone},
+           child_age = ${data.childAge},
            attendance_status = ${data.status},
            responded_at = case
              when ${data.status} = 'pending' then null
@@ -278,14 +321,14 @@ export async function updateGuest(
      where id = ${guestId}`;
 }
 
-export async function addCompanion(invitationId: string, fullName: string, phone: string | null) {
+export async function addCompanion(invitationId: string, fullName: string, phone: string | null, childAge: number | null = null) {
   // A vaga acompanha o nome: o convite passa a comportar mais uma pessoa.
   await db().begin(async (tx) => {
     await tx`update wedding.invitations
                 set max_guests = least(21, max_guests + 1), invitation_type = 'group', allow_unnamed_companion = false
               where id = ${invitationId}`;
-    await tx`insert into wedding.guests (invitation_id, full_name, guest_role, phone)
-             values (${invitationId}, ${fullName.trim()}, 'companion', ${phone})`;
+    await tx`insert into wedding.guests (invitation_id, full_name, guest_role, phone, child_age)
+             values (${invitationId}, ${fullName.trim()}, 'companion', ${phone}, ${childAge})`;
   });
 }
 
@@ -328,7 +371,7 @@ function csvCell(value: unknown): string {
 
 export async function exportCsv(origin = ''): Promise<string> {
   const invitations = await listInvitations('all');
-  const header = ['Tag', 'Convite enviado', 'Convite', 'Código', 'Link do convite', 'Acompanhantes no convite', 'Ativo', 'Convidado', 'Papel', 'Telefone', 'Status', 'Respondido em', 'Recado / restrições'];
+  const header = ['Tag', 'Convite enviado', 'Convite', 'Código', 'Link do convite', 'Acompanhantes no convite', 'Ativo', 'Convidado', 'Papel', 'Criança (idade)', 'Telefone', 'Status', 'Respondido em', 'Recado / restrições'];
   const lines = [header.join(';')];
   for (const inv of invitations) {
     for (const g of inv.guests) {
@@ -343,6 +386,7 @@ export async function exportCsv(origin = ''): Promise<string> {
           inv.active ? 'Sim' : 'Não',
           g.full_name,
           g.guest_role === 'primary' ? 'Principal' : 'Acompanhante',
+          g.child_age == null ? '' : g.child_age,
           formatPhone(g.phone),
           STATUS_LABEL[g.attendance_status],
           g.responded_at ? new Date(g.responded_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '',
