@@ -163,13 +163,13 @@ export const wedding = {
         text: 'Depois de tantos caminhos, chegou a hora de dizer sim ao nosso para sempre, cercadas pelas pessoas que fazem parte da nossa história.',
       },
       {
-        time: '17h00',
+        time: '16h30',
         title: 'Os primeiros brindes',
         lead: 'A celebração já começou!',
         text: 'Enquanto registramos os primeiros momentos dessa nova fase, aproveitem! Comidas, jantar e bebidas estarão liberados para vocês brindarem e celebrarem conosco.',
       },
       {
-        time: '17h30',
+        time: '17h00',
         title: 'Pista aberta!',
         lead: 'Agora ninguém fica parado!',
         text: 'É hora de abrir a pista, dançar, cantar e criar memórias inesquecíveis. Preparamos cada detalhe para viver essa festa com vocês!',
