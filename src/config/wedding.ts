@@ -29,7 +29,10 @@ export const wedding = {
 
   /** Data/hora da cerimônia em horário de Brasília. */
   date: {
-    iso: '2027-05-16T16:00:00-03:00',
+    iso: '2027-05-16T15:30:00-03:00',
+    /** Horários usados nos lembretes do WhatsApp ({recepcao} e {cerimonia}). */
+    receptionTime: '15h00',
+    ceremonyTime: '15h30',
     label: '16 de maio · 2027',
     long: '16 de maio de 2027',
   },
@@ -148,13 +151,13 @@ export const wedding = {
     directionsLabel: 'Como chegar',
     schedule: [
       {
-        time: '15h30',
+        time: '15h00',
         title: 'Boas-vindas',
         lead: 'O nosso dia começa com vocês.',
-        text: 'Cheguem com calma, sejam recebidos com carinho e encontrem seus lugares. Às 16h em ponto, começa o nosso tão esperado sim!',
+        text: 'Cheguem com calma, sejam recebidos com carinho e encontrem seus lugares. Às 15h30 em ponto, começa o nosso tão esperado sim!',
       },
       {
-        time: '16h00',
+        time: '15h30',
         title: 'A cerimônia',
         lead: 'O momento que tanto sonhamos.',
         text: 'Depois de tantos caminhos, chegou a hora de dizer sim ao nosso para sempre, cercadas pelas pessoas que fazem parte da nossa história.',
