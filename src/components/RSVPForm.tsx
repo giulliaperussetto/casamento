@@ -94,12 +94,21 @@ export function RSVPForm({ successTitle, giftListUrl, popup, allowChanges, initi
     setCompPhones(Object.fromEntries(i.companions.map((c) => [c.id, maskPhone(c.phone)])));
   }
 
-  // Link personalizado: verifica o código automaticamente ao abrir a página.
+  // Link personalizado (/CODIGO): a página é a mesma página estática do site
+  // (abre rápido, direto do CDN); o código vem do endereço e é verificado aqui.
+  const [linkCode, setLinkCode] = useState(initialCode);
   const autoVerified = useRef(false);
   useEffect(() => {
-    if (initialCode && !autoVerified.current) {
+    let value = initialCode;
+    if (!value) {
+      const m = window.location.pathname.match(/^\/([A-Za-z0-9-]{10,24})\/?$/);
+      if (m) value = decodeURIComponent(m[1]).trim().toUpperCase();
+    }
+    if (value && !autoVerified.current) {
       autoVerified.current = true;
-      verify(initialCode, false);
+      setLinkCode(value);
+      setCode(value);
+      verify(value, false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialCode]);
@@ -283,7 +292,7 @@ export function RSVPForm({ successTitle, giftListUrl, popup, allowChanges, initi
       {/* Os demais campos só aparecem depois que o código é verificado. */}
       {verified && (
         <>
-          {initialCode && code === initialCode && !inv.alreadyResponded && inv.canSubmit && (
+          {linkCode && code === linkCode && !inv.alreadyResponded && inv.canSubmit && (
             <p className="rsvp-notice">
               Olá, {inv.primaryName.split(' ')[0]}! Seu convite já está aqui. É só preencher os dados abaixo e enviar.
             </p>
